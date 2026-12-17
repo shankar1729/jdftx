@@ -191,6 +191,11 @@ template<typename Variable> double Pulay<Variable>::minimize(double Eprev, std::
 				}
 		fflush(pp.fpLog);
 		if(converged || killFlag) break; //converged or manually interrupted
+		if(iter + 1 == pp.nIterations)
+		{	fprintf(pp.fpLog, "%sNone of the convergence criteria satisfied after %d iterations.\n\n", pp.linePrefix, pp.nIterations);
+			fflush(pp.fpLog);
+			break;
+		}
 		
 		//---- DIIS/Pulay mixing -----
 			
