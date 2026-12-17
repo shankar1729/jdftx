@@ -52,7 +52,7 @@ double SpeciesInfo::EnlAndGrad(const QuantumNumber& qnum, const diagMatrix& Fq, 
 //-------------- DFT + U --------------------
 
 size_t SpeciesInfo::rhoAtom_nMatrices() const
-{	return plusU.size() * e->eVars.n.size() * atpos.size(); //one per atom per spin channel per Uparam
+{	return plusU.size() * e->eInfo.nSpins() * atpos.size(); //one per atom per spin channel per Uparam
 }
 
 #define rhoAtom_COMMONinit \
