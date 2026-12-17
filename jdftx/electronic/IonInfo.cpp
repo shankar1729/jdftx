@@ -682,8 +682,9 @@ double IonInfo::calcEpulay(matrix3<>* E_RRT) const
 	
 	double nbasisAvg = 0.0;
 	for(int q=e->eInfo.qStart; q<e->eInfo.qStop; q++)
-		nbasisAvg += 0.5*e->eInfo.qnums[q].weight * e->basis[q].nbasis;
+		nbasisAvg += e->eInfo.qnums[q].weight * e->basis[q].nbasis;
 	mpiWorld->allReduce(nbasisAvg, MPIUtil::ReduceSum);
+	nbasisAvg /= e->eInfo.qWeightSum;
 	
 	if(E_RRT)
 		*E_RRT += matrix3<>(1,1,1) * (dEtot_dnG * nbasisAvg/e->gInfo.detR);
