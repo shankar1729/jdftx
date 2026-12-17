@@ -260,7 +260,28 @@ void Symmetries::symmetrizeSpherical(matrix& X, const SpeciesInfo* specie) const
 	int orbCount = (2*l+1)*spinorLength;
 	int nTot = orbCount*nAtoms;
 	assert(X.nCols()==nTot);
-	if(!l || sym.size()==1) return; //symmetries do nothing
+	bool useTimeReversal = kReduceUseInversion and (e->eInfo.spinType != SpinVector);
+	if(useTimeReversal)
+	{	if(spinorLength == 1)
+			X = 0.5 * (X + conj(X));
+		else //spinorLength == 2 (SpinOrbit)
+		{	//Time-reversal matrix U_T in (l,m,s) basis: I_{2l+1} kron (i sigma_y)
+			matrix iSigmaY = zeroes(2, 2);
+			iSigmaY.data()[iSigmaY.index(0, 1)] = 1.0;
+			iSigmaY.data()[iSigmaY.index(1, 0)] = -1.0;
+			matrix UT = zeroes(orbCount, orbCount);
+			for(int m=0; m<2*l+1; m++) UT.set(2*m, 2*m+2, 2*m, 2*m+2, iSigmaY);
+			if(specie->isRelativistic() && l > 0)
+			{	matrix Uspin = zeroes(orbCount, orbCount);
+				Uspin.set(0, 2*l,       0, orbCount, dagger(SpeciesInfo::getYlmToSpinAngleMatrix(l, 2*l-1)));
+				Uspin.set(2*l, orbCount, 0, orbCount, dagger(SpeciesInfo::getYlmToSpinAngleMatrix(l, 2*l+1)));
+				UT = Uspin * UT * transpose(Uspin);
+			}
+			matrix UTDagger = dagger(UT);
+			X = 0.5 * (X + tiledBlockMatrix(UTDagger, nAtoms) * conj(X) * tiledBlockMatrix(UT, nAtoms));
+		}
+	}
+	if((!l && spinorLength==1) || sym.size()==1) return; //symmetries do nothing
 	const std::vector<matrix>& sym_l = getSphericalMatrices(l, specie->isRelativistic());
 	matrix result;
 	for(unsigned iRot=0; iRot<sym_l.size(); iRot++)
@@ -323,10 +344,11 @@ const std::vector<matrix>& Symmetries::getSphericalMatrices(int l, bool relativi
 				for(int m=-l; m<=l; m++)
 					for(int s=0; s<sCount; s++)
 						bRotData[bRot.index((l+m)*sCount+s,nIndex*sCount+s)] = Ylm(l, m, rot * nHat[nIndex]);
-			if(Uspin)
+			if(sCount == 2)
 			{	matrix rotSpinor = getSpinorRotation(rot); //generate spinor rotation matrix
-				bRot = Uspin * (tiledBlockMatrix(rotSpinor, mCount) * bRot);
+				bRot = tiledBlockMatrix(rotSpinor, mCount) * bRot;
 			}
+			if(Uspin) bRot = Uspin * bRot;
 			out[iRot] = bRot * bOrigInv;
 		}
 	}
