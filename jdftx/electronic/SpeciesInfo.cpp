@@ -501,10 +501,11 @@ void SpeciesInfo::setPsi(std::vector<std::vector<RadialFunctionR> >& psiArr)
 			if(Qint.size() && l<int(VnlRadial.size()))
 			{	std::vector<double> VdagPsi(VnlRadial[l].size());
 				for(size_t p=0; p<VnlRadial[l].size(); p++)
-					VdagPsi[p] = dot(*(VnlRadial[l][p].rFunc), psi);
+					if(!isRelativistic() || Vnl2j[l][p]==psi2j[l][n])
+						VdagPsi[p] = dot(*(VnlRadial[l][p].rFunc), psi);
 				complex* Qdata = Qint[l].data();
-				for(size_t p1=0; p1<VnlRadial[l].size(); p1++)
-					for(size_t p2=0; p2<VnlRadial[l].size(); p2++)
+				for(size_t p1=0; p1<VnlRadial[l].size(); p1++) if(!isRelativistic() || Vnl2j[l][p1]==psi2j[l][n])
+					for(size_t p2=0; p2<VnlRadial[l].size(); p2++) if(!isRelativistic() || Vnl2j[l][p2]==psi2j[l][n])
 						axpy(Qdata[Qint[l].index(p1,p2)].real()*VdagPsi[p2], *(VnlRadial[l][p1].rFunc), Opsi);
 			}
 			//Normalize:

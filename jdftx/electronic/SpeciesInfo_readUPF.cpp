@@ -169,6 +169,7 @@ void SpeciesInfo::readUPF(istream& is)
 	std::set<double> coreRadii; //ordered list of various cutoff radii
 	std::vector<int> lNL; std::vector<double> jNL; //orbital and total angular momentum per projector
 	std::vector<int> lPsi; std::vector<double> jPsi; //orbital and total angular momentum per orbital
+	std::vector<std::vector<RadialFunctionR>> psiArr; //atomic orbitals indexed by l and shell
 	
 	const double dG = e->gInfo.dGradial;
 	int nGridLoc = int(ceil(e->gInfo.GmaxGrid/dG))+5;
@@ -271,7 +272,10 @@ void SpeciesInfo::readUPF(istream& is)
 						row =tagNL.readData(nBeta);
 				}
 				else if(tagNL.name == "PP_AUGMENTATION")
-				{	q_with_l = (tagNL.getAttribute("q_with_l")=="T");
+				{	string q_with_l_str = tagNL.getAttribute("q_with_l");
+					trim(q_with_l_str);
+					for(char& c: q_with_l_str) c = tolower(c);
+					q_with_l = (q_with_l_str=="t" or q_with_l_str=="true" or q_with_l_str==".true.");
 					int nCoeff = atoi(tagNL.getAttribute("nqf").c_str());
 					int nQLC = atoi(tagNL.getAttribute("nqlc").c_str()); if(!nQLC) nQLC = 2*lMax+1;
 					while(true)
@@ -455,7 +459,7 @@ void SpeciesInfo::readUPF(istream& is)
 				tagPsi.close();
 			}
 			if(nPsi > 0)
-			{	std::vector<std::vector<RadialFunctionR>> psiArr(lMax+1);
+			{	psiArr.resize(lMax+1);
 				if(haveEigs) atomEigs.resize(lMax+1);
 				for(int iPsi=0; iPsi<nPsi; iPsi++)
 				{	int l = lPsi[iPsi];
@@ -468,7 +472,6 @@ void SpeciesInfo::readUPF(istream& is)
 					psiArr[l].push_back(psi[iPsi]);
 					if(haveEigs) atomEigs[l].push_back(eigs[iPsi]);
 				}
-				setPsi(psiArr);
 			}
 		}
 		else if(tag.name == "PP_SPIN_ORB")
@@ -506,10 +509,10 @@ void SpeciesInfo::readUPF(istream& is)
 	}
 	tagUPF.ignoreAndClose();
 	
-	//Process j's for relativistic pseudopotentials
-	if(jNL.size())
+	//Process j's for relativistic pseudopotentials before setPsi (which needs Vnl2j and psi2j)
+	if(jNL.size() || jPsi.size())
 	{	Vnl2j.resize(VnlRadial.size());
-		psi2j.resize(psiRadial.size());
+		psi2j.resize(psiArr.size());
 		for(int iBeta=0; iBeta<nBeta; iBeta++)
 		{	int j2 = round(2*jNL[iBeta]), l = lNL[iBeta];
 			if(not (j2==2*l-1 || j2==2*l+1))
@@ -523,6 +526,7 @@ void SpeciesInfo::readUPF(istream& is)
 			psi2j[l].push_back(j2);
 		}
 	}
+	if(psiArr.size()) setPsi(psiArr);
 	
 	if(coreRadii.size())
 		coreRadius = *coreRadii.rbegin(); //max of all core radii above (used for overlap checks during geometry opt)
