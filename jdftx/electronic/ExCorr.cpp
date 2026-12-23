@@ -27,6 +27,7 @@ along with JDFTx.  If not, see <http://www.gnu.org/licenses/>.
 #include <electronic/ExCorr_internal_mGGA.h>
 #include <electronic/ExCorr_OrbitalDep_GLLBsc.h>
 #include <core/Thread.h>
+#include <core/Units.h>
 #include <core/GpuUtil.h>
 #include <core/VectorField.h>
 #include <perturb/PerturbationSolver.h>
@@ -98,7 +99,8 @@ void FunctionalLDA::evaluate(int N, std::vector<const double*> n, std::vector<co
 
 //---------------- GGA thread launcher / gpu switch --------------------
 
-FunctionalGGA::FunctionalGGA(GGA_Variant variant, double scaleFac) : Functional(scaleFac), variant(variant)
+FunctionalGGA::FunctionalGGA(GGA_Variant variant, double scaleFac, double param)
+: Functional(scaleFac), variant(variant), param(param)
 {	switch(variant)
 	{	case GGA_X_PBE: logPrintf("Initalized PBE GGA exchange.\n"); break;
 		case GGA_C_PBE: logPrintf("Initalized PBE GGA correlation.\n"); break;
@@ -106,7 +108,7 @@ FunctionalGGA::FunctionalGGA(GGA_Variant variant, double scaleFac) : Functional(
 		case GGA_C_PBEsol: logPrintf("Initalized PBEsol GGA correlation.\n"); break;
 		case GGA_X_PW91: logPrintf("Initalized PW91 GGA exchange.\n"); break;
 		case GGA_C_PW91: logPrintf("Initalized PW91 GGA correlation.\n"); break;
-		case GGA_X_wPBE_SR: logPrintf("Initalized omega-PBE short-ranged GGA exchange.\n"); break;
+		case GGA_X_wPBE_SR: logPrintf("Initialized omega-PBE short-ranged GGA exchange with omega = %lg.\n", param); break;
 		case GGA_X_GLLBsc: logPrintf("Initalized GLLB-sc GGA exchange potential.\n"); break;
 		case GGA_X_LB94: logPrintf("Initalized LB94 GGA exchange potential correction.\n"); break;
 		case GGA_KE_VW: logPrintf("Initialized von Weisacker kinetic energy gradient correction.\n"); break; 
@@ -116,16 +118,16 @@ FunctionalGGA::FunctionalGGA(GGA_Variant variant, double scaleFac) : Functional(
 
 template<GGA_Variant variant, bool spinScaling, int nCount>
 void GGA(int N, array<const double*,nCount> n, array<const double*,2*nCount-1> sigma,
-	double* E, array<double*,nCount> E_n, array<double*,2*nCount-1> E_sigma, double scaleFac)
-{	threadedLoop(GGA_calc<variant,spinScaling,nCount>::compute, N, n, sigma, E, E_n, E_sigma, scaleFac);
+	double* E, array<double*,nCount> E_n, array<double*,2*nCount-1> E_sigma, double scaleFac, double param)
+{	threadedLoop(GGA_calc<variant,spinScaling,nCount>::compute, N, n, sigma, E, E_n, E_sigma, scaleFac, param);
 }
 void GGA(GGA_Variant variant, int N, std::vector<const double*> n, std::vector<const double*> sigma,
-	double* E, std::vector<double*> E_n, std::vector<double*> E_sigma, double scaleFac)
-{	SwitchTemplate_spin(SwitchTemplate_GGA, variant, n.size(), GGA, (N, n, sigma, E, E_n, E_sigma, scaleFac) )
+	double* E, std::vector<double*> E_n, std::vector<double*> E_sigma, double scaleFac, double param)
+{	SwitchTemplate_spin(SwitchTemplate_GGA, variant, n.size(), GGA, (N, n, sigma, E, E_n, E_sigma, scaleFac, param) )
 }
 #ifdef GPU_ENABLED
 void GGA_gpu(GGA_Variant variant, int N, std::vector<const double*> n, std::vector<const double*> sigma,
-	double* E, std::vector<double*> E_n, std::vector<double*> E_sigma, double scaleFac);
+	double* E, std::vector<double*> E_n, std::vector<double*> E_sigma, double scaleFac, double param);
 #endif
 
 void FunctionalGGA::evaluate(int N, std::vector<const double*> n, std::vector<const double*> sigma,
@@ -134,7 +136,7 @@ void FunctionalGGA::evaluate(int N, std::vector<const double*> n, std::vector<co
 	std::vector<double*> E_lap, std::vector<double*> E_tau) const
 {	//GGA: so ignore lap, tau and call the above functions (CPU/GPU as appropriate)
 	assert(n.size()==1 || n.size()==2);
-	callPref(GGA)(variant, N, n, sigma, E, E_n, E_sigma, scaleFac);
+	callPref(GGA)(variant, N, n, sigma, E, E_n, E_sigma, scaleFac, param);
 }
 
 
@@ -353,8 +355,8 @@ struct FunctionalList
 	void add(LDA_Variant variant, double scaleFac=1.0)
 	{	internal.push_back(std::make_shared<FunctionalLDA>(variant, scaleFac));
 	}
-	void add(GGA_Variant variant, double scaleFac=1.0)
-	{	internal.push_back(std::make_shared<FunctionalGGA>(variant, scaleFac));
+	void add(GGA_Variant variant, double scaleFac=1.0, double param=0.0)
+	{	internal.push_back(std::make_shared<FunctionalGGA>(variant, scaleFac, param));
 	}
 	void add(mGGA_Variant variant, double scaleFac=1.0)
 	{	internal.push_back(std::make_shared<FunctionalMGGA>(variant, scaleFac));
@@ -484,24 +486,24 @@ void ExCorr::setup(const Everything& everything)
 		case ExCorrHYB_HSE06:
 			exxOmega = exxOmegaOverride ? exxOmegaOverride : 0.11;
 			exxScale = exxScaleOverride ? exxScaleOverride : 1./4;
-			functionals->add(GGA_X_wPBE_SR, -exxScale);
-			functionals->add(GGA_X_PBE);
+			functionals->add(GGA_X_wPBE_SR, -exxScale, exxOmega);
+			functionals->add(GGA_X_wPBE_SR, 1.0, 0.0);
 			functionals->add(GGA_C_PBE);
 			Citations::add(citeReason, "A.V. Krukau, O.A. Vydrov, A.F. Izmaylov and G.E. Scuseria, J. Chem. Phys. 125, 224106 (2006)");
 			break;
 		case ExCorrHYB_HSE12:
-			exxOmega = exxOmegaOverride ? exxOmegaOverride : 0.185;
+			exxOmega = exxOmegaOverride ? exxOmegaOverride : 0.185/Angstrom;
 			exxScale = exxScaleOverride ? exxScaleOverride : 0.313;
-			functionals->add(GGA_X_wPBE_SR, -exxScale);
-			functionals->add(GGA_X_PBE);
+			functionals->add(GGA_X_wPBE_SR, -exxScale, exxOmega);
+			functionals->add(GGA_X_wPBE_SR, 1.0, 0.0);
 			functionals->add(GGA_C_PBE);
 			Citations::add(citeReason, "J.E. Moussa, P.A. Schultz and J.R. Chelikowsky, J. Chem. Phys. 136, 204117 (2012)");
 			break;
 		case ExCorrHYB_HSE12s:
-			exxOmega = exxOmegaOverride ? exxOmegaOverride : 0.408;
+			exxOmega = exxOmegaOverride ? exxOmegaOverride : 0.408/Angstrom;
 			exxScale = exxScaleOverride ? exxScaleOverride : 0.425;
-			functionals->add(GGA_X_wPBE_SR, -exxScale);
-			functionals->add(GGA_X_PBE);
+			functionals->add(GGA_X_wPBE_SR, -exxScale, exxOmega);
+			functionals->add(GGA_X_wPBE_SR, 1.0, 0.0);
 			functionals->add(GGA_C_PBE);
 			Citations::add(citeReason, "J.E. Moussa, P.A. Schultz and J.R. Chelikowsky, J. Chem. Phys. 136, 204117 (2012)");
 			break;

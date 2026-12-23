@@ -45,7 +45,7 @@ enum GGA_Variant
 class FunctionalGGA : public Functional
 {
 public:
-	FunctionalGGA(GGA_Variant variant, double scaleFac=1.0);
+	FunctionalGGA(GGA_Variant variant, double scaleFac=1.0, double param=0.0);
 	bool needsSigma() const { return true; }
 	bool needsLap() const { return false; }
 	bool needsTau() const { return false; }
@@ -100,6 +100,7 @@ public:
 
 private:
 	GGA_Variant variant;
+	double param;
 };
 
 //! Switch a function fTemplate templated over GGA variant, spin scaling behavior and spin count,
@@ -141,12 +142,15 @@ double GGA_eval(double rs, double zeta, double g, double t2,
 //! Uses template specializations of the appropriate version of GGA_eval
 template<GGA_Variant variant, bool spinScaling, int nCount> struct GGA_calc;
 
+//! Forward-declaration of parameterized omega-PBE short-ranged GGA exchange:
+__hostanddev__ double GGA_eval_wPBE_SR(double rs, double sIn2, double& e_rs, double& e_sIn2, double omega);
+
 //! Specialization of GGA_calc for spin-scaling functionals (exchange and KE)
 template<GGA_Variant variant, int nCount>
 struct GGA_calc <variant, true, nCount>
 {	__hostanddev__ static
 	void compute(int i, array<const double*,nCount> n, array<const double*,2*nCount-1> sigma,
-		double* E, array<double*,nCount> E_n, array<double*,2*nCount-1> E_sigma, double scaleFac)
+		double* E, array<double*,nCount> E_n, array<double*,2*nCount-1> E_sigma, double scaleFac, double param)
 	{	//Each spin component is computed separately:
 		for(int s=0; s<nCount; s++)
 		{	//Scale up s-density and gradient:
@@ -157,7 +161,9 @@ struct GGA_calc <variant, true, nCount>
 			double s2_sigma = pow(ns, -8./3) * ((0.25*nCount*nCount) * pow(3.*M_PI*M_PI, -2./3));
 			double s2 = s2_sigma * sigma[2*s][i];
 			//Compute energy density and its gradients using GGA_eval:
-			double e_rs, e_s2, e = GGA_eval<variant>(rs, s2, e_rs, e_s2);
+			double e_rs, e_s2, e = (variant==GGA_X_wPBE_SR)
+				? GGA_eval_wPBE_SR(rs, s2, e_rs, e_s2, param)
+				: GGA_eval<variant>(rs, s2, e_rs, e_s2);
 			//Compute gradients if required:
 			if(E_n[0])
 			{	//Propagate s and rs gradients to n and sigma:
@@ -177,7 +183,7 @@ template<GGA_Variant variant, int nCount>
 struct GGA_calc <variant, false, nCount>
 {	__hostanddev__ static
 	void compute(int i, array<const double*,nCount> n, array<const double*,2*nCount-1> sigma,
-		double* E, array<double*,nCount> E_n, array<double*,2*nCount-1> E_sigma, double scaleFac)
+		double* E, array<double*,nCount> E_n, array<double*,2*nCount-1> E_sigma, double scaleFac, double param)
 	{
 		//Compute nTot and rs, and ignore tiny densities:
 		double nTot = (nCount==1) ? n[0][i] : n[0][i]+n[1][i];
@@ -304,13 +310,11 @@ double integralErfcGaussian(double A, double B, double& result_A, double& result
 
 template<> __hostanddev__
 double integralErfcGaussian<1>(double A, double B, double& result_A, double& result_B)
-{	double invApBsq = 1./(A + B*B);
-	double invsqrtApBsq = sqrt(invApBsq); //(A+B^2) ^ (-1/2)
-	double inv3sqrtApBsq = invsqrtApBsq * invApBsq; //(A+B^2) ^ (-3/2)
-	double invA = 1./A;
-	result_A = (B*(1.5*A + B*B)*inv3sqrtApBsq - 1.) * 0.5*invA*invA;
-	result_B = -0.5 * inv3sqrtApBsq;
-	return (1. - B*invsqrtApBsq) * 0.5*invA;
+{	double S2 = A + B*B;
+	double S = sqrt(S2), BpS = B + S, S3 = S*S2, BpS2 = BpS*BpS;
+	result_A = -(B + 2.*S) / (4. * S3 * BpS2);
+	result_B = -0.5 / S3;
+	return 0.5 / (S * BpS);
 }
 
 template<> __hostanddev__
@@ -318,7 +322,7 @@ double integralErfcGaussian<2>(double A, double B, double& result_A, double& res
 {	const double invsqrtPi = 1./sqrt(M_PI);
 	double invApBsq = 1./(A + B*B);
 	double invA = 1./A;
-	double atanTerm = atan(sqrt(A)/B)*invA/sqrt(A);
+	double atanTerm = atan2(sqrt(A), B)*invA/sqrt(A);
 	result_A = invsqrtPi * (B*(1.25+0.75*B*B*invA)*invApBsq*invApBsq*invA - 0.75*atanTerm/A);
 	result_B = -invsqrtPi * invApBsq*invApBsq;
 	return 0.5*invsqrtPi* (-B*invApBsq/A +  atanTerm);
@@ -326,56 +330,50 @@ double integralErfcGaussian<2>(double A, double B, double& result_A, double& res
 
 template<> __hostanddev__
 double integralErfcGaussian<3>(double A, double B, double& result_A, double& result_B)
-{	double invApBsq = 1./(A + B*B);
-	double invsqrtApBsq = sqrt(invApBsq); //(A+B^2) ^ (-1/2)
-	double inv3sqrtApBsq = invsqrtApBsq * invApBsq; //(A+B^2) ^ (-3/2)
-	double inv5sqrtApBsq = inv3sqrtApBsq * invApBsq; //(A+B^2) ^ (-5/2)
-	double invA = 1./A;
-	result_A = (-invA*invA + B*(0.375*inv5sqrtApBsq + invA*(0.5*inv3sqrtApBsq + invA*invsqrtApBsq))) * invA;
-	result_B = -0.75*inv5sqrtApBsq;
-	return (1. - B*(invsqrtApBsq + 0.5*A*inv3sqrtApBsq)) * 0.5*invA*invA;
+{	double S2 = A + B*B;
+	double S = sqrt(S2), BpS = B + S;
+	double S3 = S*S2, S5 = S3*S2, BpS2 = BpS*BpS, BpS3 = BpS*BpS2;
+	result_A = -(3.*B*B + 9.*B*S + 8.*S2) / (8. * S5 * BpS3);
+	result_B = -0.75 / S5;
+	return (B + 2.*S) / (4. * S3 * BpS2);
 }
 
 template<> __hostanddev__
 double integralErfcGaussian<5>(double A, double B, double& result_A, double& result_B)
-{	double invApBsq = 1./(A + B*B);
-	double invsqrtApBsq = sqrt(invApBsq); //(A+B^2) ^ (-1/2)
-	double inv3sqrtApBsq = invsqrtApBsq * invApBsq; //(A+B^2) ^ (-3/2)
-	double inv5sqrtApBsq = inv3sqrtApBsq * invApBsq; //(A+B^2) ^ (-5/2)
-	double inv7sqrtApBsq = inv5sqrtApBsq * invApBsq; //(A+B^2) ^ (-7/2)
-	double invA = 1./A;
-	result_A = -3.*invA* (invA*invA*invA
-		- B*(0.3125*inv7sqrtApBsq + invA*(0.375*inv5sqrtApBsq
-			+ invA*(0.5*inv3sqrtApBsq + invA*invsqrtApBsq))));
-	result_B = -1.875*inv7sqrtApBsq;
-	return invA * (invA*invA - B*(0.375*inv5sqrtApBsq + invA*(0.5*inv3sqrtApBsq + invA*invsqrtApBsq)));
+{	double S2 = A + B*B;
+	double S = sqrt(S2), BpS = B + S;
+	double S3 = S*S2, S5 = S3*S2, S7 = S5*S2;
+	double BpS2 = BpS*BpS, BpS3 = BpS*BpS2, BpS4 = BpS2*BpS2;
+	result_A = -(15.*B*B*B + 60.*B*B*S + 87.*B*S2 + 48.*S*S2) / (16. * S7 * BpS4);
+	result_B = -1.875 / S7;
+	return (3.*B*B + 9.*B*S + 8.*S2) / (8. * S5 * BpS3);
 }
 
 
 
-//! Short-ranged omega-PBE GGA exchange - used in the HSE06 hybrid functional
-//! [J Heyd, G E Scuseria, and M Ernzerhof, J. Chem. Phys. 118, 3865 (2003)]
-template<> __hostanddev__ double GGA_eval<GGA_X_wPBE_SR>(double rs, double sIn2, double& e_rs, double& e_sIn2)
+//! Short-ranged omega-PBE GGA exchange - used in the HSE screened hybrid functionals
+//! [J Heyd, G E Scuseria, and M Ernzerhof, J. Chem. Phys. 118, 8207 (2003)]
+__hostanddev__ double GGA_eval_wPBE_SR(double rs, double sIn2, double& e_rs, double& e_sIn2, double omega)
 {	//Slater exchange:
 	double eSlater_rs, eSlater = slaterExchange(rs, eSlater_rs);
-	//omega-PBE enhancement factor:
-	const double omega = 0.11; //range-parameter recommended in the HSE06 paper
 	
 	//Scaling of s and its derivative:
 	double s2 = sIn2, s2_sIn2 = 1.;
+	double s = sqrt(s2);
 	const double sMax = 8.572844;
 	if(sIn2 > 225.)
-	{	s2 = sMax*sMax;
+	{	s = sMax;
+		s2 = sMax*sMax;
 		s2_sIn2 = 0.;
 	}
 	else if(sIn2 > 1.)
-	{	double sIn = sqrt(sIn2);
+	{	double sIn = s;
 		double expTerm = exp(sIn-sMax);
-		double s = sIn - log(1. + expTerm);
+		s = sIn - log1p(expTerm);
 		double s_sIn = 1./(1.+expTerm);
 		s2 = s*s;
 		s2_sIn2 = s*s_sIn/sIn;
-    }
+	}
 	
 	//Parametrization of PBE hole [J. Perdew and M. Ernzerhof, J. Chem. Phys. 109, 3313 (1998)]
 	const double A = 1.0161144;
@@ -388,8 +386,8 @@ template<> __hostanddev__ double GGA_eval<GGA_X_wPBE_SR>(double rs, double sIn2,
 	const double H_a3 = 0.187440;
 	const double H_a4 = 0.00120824;
 	const double H_a5 = 0.0347188;
-	double s = sqrt(s2);
-	double hNum = s2*s2*(H_a1 + s2*H_a2);
+	double hNumFactor = H_a1 + s2*H_a2;
+	double hNum = s2*s2*hNumFactor;
 	double hNum_s2 = s2*(2.*H_a1 + s2*(3.*H_a2));
 	double hDenInv = 1./(1. + s2*s2*(H_a3 + s*H_a4 + s2*H_a5));
 	double hDen_s2 = s2*(2.*H_a3 + s*(2.5*H_a4) + s2*(3.*H_a5));
@@ -400,37 +398,43 @@ template<> __hostanddev__ double GGA_eval<GGA_X_wPBE_SR>(double rs, double sIn2,
 	double f = C - 0.5*h - (1./27)*s2;
 	double f_s2 = -0.5*h_s2 - (1./27);
 	//-- Function g := E (1 + s2 G) in terms of f and h using eqns (A1-A3)
+	//-- Compute sqrt_h = sqrt(h) smoothly down to s2 = 0 to avoid 0/0 in derivative
 	double Dph = D+h, sqrtDph = sqrt(Dph);
-	const double gExpArg_h = 2.25/A;
-	double gExpArg = gExpArg_h*h, gErfcArg = sqrt(gExpArg);
-	double gExpErfcTerm = exp(gExpArg) * erfc(gErfcArg);
-	double gExpErfcTerm_h = (gExpErfcTerm - (1./sqrt(M_PI))/gErfcArg) * gExpArg_h;
-	double g = -Dph*(0.2*f + Dph*((4./15)*B + Dph*((8./15)*A
-		+ sqrtDph*(0.8*sqrt(M_PI))*(sqrt(A)*gExpErfcTerm-1.))));
-	double g_h = -(0.2*f + Dph*((8./15)*B + Dph*(1.6*A
-		+ sqrtDph*(0.8*sqrt(M_PI))*(sqrt(A)*(3.5*gExpErfcTerm+Dph*gExpErfcTerm_h)-3.5))));
-	double g_f = -Dph*0.2;
-	double g_s2 = g_h * h_s2 + g_f * f_s2;
+	double sqrt_h = s2 * sqrt(hNumFactor * hDenInv);
+	double sqrt_h_s2 = (s2 > 0.) ? 0.5*h_s2/sqrt_h : sqrt(H_a1);
+	const double gSqrtArg_sqh = 1.5/sqrt(A);
+	double gErfcArg = gSqrtArg_sqh * sqrt_h;
+	double gExpErfcTerm = exp(gErfcArg*gErfcArg) * erfc(gErfcArg);
+	double gExpErfcTerm_sqh = (2.*gErfcArg*gExpErfcTerm - 2./sqrt(M_PI)) * gSqrtArg_sqh;
+	double g = -Dph*(0.4*f + Dph*((4./15)*B + Dph*((8./15)*A
+		+ sqrtDph*(0.8*sqrt(M_PI))*(1. - sqrt(A)*gExpErfcTerm))));
+	double g_h = -(0.4*f + Dph*((8./15)*B + Dph*(1.6*A
+		+ sqrtDph*(0.8*sqrt(M_PI))*(3.5 - sqrt(A)*3.5*gExpErfcTerm))));
+	double g_sqh = Dph*Dph*Dph*sqrtDph*(0.8*sqrt(M_PI))*sqrt(A)*gExpErfcTerm_sqh;
+	double g_f = -0.4*Dph;
+	double g_s2 = g_h * h_s2 + g_sqh * sqrt_h_s2 + g_f * f_s2;
 	
-	//Accumulate contributions from each gaussian-erfc-polynomial integral:
+	//Accumulate contributions from 1/y quadrature and analytical gaussian-erfc-polynomial integrals:
 	//(The prefactor of -8/9 in the enhancement factor is included at the end)
-	const double erfcArgPrefac = omega * pow(2./(9*M_PI),1./3); //prefactor to rs in the argument to erfc
+	const double erfcArgPrefac = omega * pow(4./(9*M_PI),1./3); //prefactor to rs in the argument to erfc
 	double erfcArg = erfcArgPrefac * rs;
-	double I=0., I_s2=0., I_erfcArg=0.;
-	//5 fit gaussians for the 1/y part of the hole from the HSE paper:
-	const double a1 = -0.000205484, b1 = 0.006601306;
-	const double a2 = -0.109465240, b2 = 0.259931140;
-	const double a3 = -0.064078780, b3 = 0.520352224;
-	const double a4 = -0.008181735, b4 = 0.118551043;
-	const double a5 = -0.000110666, b5 = 0.046003777;
-	double fit1_h, fit1_erfcArg, fit1 = integralErfcGaussian<1>(b1+h, erfcArg, fit1_h, fit1_erfcArg);
-	double fit2_h, fit2_erfcArg, fit2 = integralErfcGaussian<1>(b2+h, erfcArg, fit2_h, fit2_erfcArg);
-	double fit3_h, fit3_erfcArg, fit3 = integralErfcGaussian<2>(b3+h, erfcArg, fit3_h, fit3_erfcArg);
-	double fit4_h, fit4_erfcArg, fit4 = integralErfcGaussian<2>(b4+h, erfcArg, fit4_h, fit4_erfcArg);
-	double fit5_h, fit5_erfcArg, fit5 = integralErfcGaussian<3>(b5+h, erfcArg, fit5_h, fit5_erfcArg);
-	I += a1*fit1 + a2*fit2 + a3*fit3 + a4*fit4 + a5*fit5;
-	I_s2 += (a1*fit1_h + a2*fit2_h + a3*fit3_h + a4*fit4_h + a5*fit5_h) * h_s2;
-	I_erfcArg += a1*fit1_erfcArg + a2*fit2_erfcArg + a3*fit3_erfcArg + a4*fit4_erfcArg + a5*fit5_erfcArg;
+	double I=0., I_h=0., I_erfcArg=0.;
+	//Log-space trapezoidal quadrature for the non-Gaussian 1/y part of the hole:
+	const double cHole = (4./9)*A;
+	const int nQuad = 56;
+	const double tMin = -6.5, dt = 15.0 / (nQuad - 1);
+	const double dErfcFac = -2./sqrt(M_PI);
+	for(int k=0; k<nQuad; k++)
+	{	double y = exp(tMin + k*dt), y2 = y*y;
+		double w = dt * A * ((cHole*exp(-D*y2) + expm1(-D*y2)/y2) / (1. + cHole*y2) * y2);
+		if(k==0 || k==nQuad-1) w *= 0.5;
+		double wy = w * exp(-h*y2);
+		double erfcTerm = erfc(erfcArg*y);
+		I += wy * erfcTerm;
+		I_h -= wy * y2 * erfcTerm;
+		I_erfcArg += wy * (dErfcFac * y * exp(-(erfcArg*erfcArg)*y2));
+	}
+	double I_s2 = I_h * h_s2;
 	//Analytical gaussian terms present in the PBE hole:
 	double term1_h, term1_erfcArg, term1 = integralErfcGaussian<1>(D+h, erfcArg, term1_h, term1_erfcArg);
 	double term2_h, term2_erfcArg, term2 = integralErfcGaussian<3>(D+h, erfcArg, term2_h, term2_erfcArg);
@@ -444,13 +448,17 @@ template<> __hostanddev__ double GGA_eval<GGA_X_wPBE_SR>(double rs, double sIn2,
 	return (-8./9)* eSlater * I;
 }
 
+template<> __hostanddev__ double GGA_eval<GGA_X_wPBE_SR>(double rs, double sIn2, double& e_rs, double& e_sIn2)
+{	return GGA_eval_wPBE_SR(rs, sIn2, e_rs, e_sIn2, 0.11);
+}
+
 
 //! GGA part of the GLLB-sc exchange potential (derived from PBEsol exchange per-particle energy)
 //! (Specialize the outer interface to fetch the PBEsol energy as the potential)
 template<int nCount> struct GGA_calc <GGA_X_GLLBsc, true, nCount>
 {	__hostanddev__ static
 	void compute(int i, array<const double*,nCount> n, array<const double*,2*nCount-1> sigma,
-		double* E, array<double*,nCount> E_n, array<double*,2*nCount-1> E_sigma, double scaleFac)
+		double* E, array<double*,nCount> E_n, array<double*,2*nCount-1> E_sigma, double scaleFac, double param)
 	{	//Each spin component is computed separately:
 		for(int s=0; s<nCount; s++)
 		{	//Scale up s-density and gradient:
@@ -474,7 +482,7 @@ template<int nCount> struct GGA_calc <GGA_X_GLLBsc, true, nCount>
 template<int nCount> struct GGA_calc <GGA_X_LB94, true, nCount>
 {	__hostanddev__ static
 	void compute(int i, array<const double*,nCount> n, array<const double*,2*nCount-1> sigma,
-		double* E, array<double*,nCount> E_n, array<double*,2*nCount-1> E_sigma, double scaleFac)
+		double* E, array<double*,nCount> E_n, array<double*,2*nCount-1> E_sigma, double scaleFac, double param)
 	{	if(!E_n[0]) return; //only computes potential, so no point proceeding if E_n not requested
 		//Each spin component is computed separately:
 		for(int s=0; s<nCount; s++)

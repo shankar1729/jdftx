@@ -68,20 +68,20 @@ void LDA_gpu(LDA_Variant variant, int N, std::vector<const double*> n, double* E
 
 template<GGA_Variant variant, bool spinScaling, int nCount> __global__
 void GGA_kernel(int N, array<const double*,nCount> n, array<const double*,2*nCount-1> sigma,
-	double* E, array<double*,nCount> E_n, array<double*,2*nCount-1> E_sigma, double scaleFac)
+	double* E, array<double*,nCount> E_n, array<double*,2*nCount-1> E_sigma, double scaleFac, double param)
 {	int i = kernelIndex1D();
-	if(i<N) GGA_calc<variant,spinScaling,nCount>::compute(i, n, sigma, E, E_n, E_sigma, scaleFac);
+	if(i<N) GGA_calc<variant,spinScaling,nCount>::compute(i, n, sigma, E, E_n, E_sigma, scaleFac, param);
 }
 template<GGA_Variant variant, bool spinScaling, int nCount>
 void GGA_gpu(int N, array<const double*,nCount> n, array<const double*,2*nCount-1> sigma,
-	double* E, array<double*,nCount> E_n, array<double*,2*nCount-1> E_sigma, double scaleFac)
+	double* E, array<double*,nCount> E_n, array<double*,2*nCount-1> E_sigma, double scaleFac, double param)
 {	GpuLaunchConfig1D glc(GGA_kernel<variant,spinScaling,nCount>, N);
-	GGA_kernel<variant,spinScaling,nCount><<<glc.nBlocks,glc.nPerBlock>>>(N, n, sigma, E, E_n, E_sigma, scaleFac);
+	GGA_kernel<variant,spinScaling,nCount><<<glc.nBlocks,glc.nPerBlock>>>(N, n, sigma, E, E_n, E_sigma, scaleFac, param);
 	gpuErrorCheck();
 }
 void GGA_gpu(GGA_Variant variant, int N, std::vector<const double*> n, std::vector<const double*> sigma,
-	double* E, std::vector<double*> E_n, std::vector<double*> E_sigma, double scaleFac)
-{	SwitchTemplate_spin(SwitchTemplate_GGA, variant, n.size(), GGA_gpu, (N, n, sigma, E, E_n, E_sigma, scaleFac) )
+	double* E, std::vector<double*> E_n, std::vector<double*> E_sigma, double scaleFac, double param)
+{	SwitchTemplate_spin(SwitchTemplate_GGA, variant, n.size(), GGA_gpu, (N, n, sigma, E, E_n, E_sigma, scaleFac, param) )
 }
 
 //-------------------------- metaGGA GPU launch mechanism ----------------------------
