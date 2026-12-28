@@ -486,12 +486,13 @@ template<int nCount> struct GGA_calc <GGA_X_LB94, true, nCount>
 	{	if(!E_n[0]) return; //only computes potential, so no point proceeding if E_n not requested
 		//Each spin component is computed separately:
 		for(int s=0; s<nCount; s++)
-		{	//Scale up s-density and gradient:
- 			double ns = n[s][i] * nCount;
- 			if(ns < nCutoff) continue;
+		{	//Density of a single spin channel (LB94 is defined in terms of spin densities, so no scaling up here):
+			const double spinFrac = (nCount==1) ? 0.5 : 1.;
+ 			double ns = n[s][i] * spinFrac;
+ 			if(n[s][i] * nCount < nCutoff) continue;
 			double nsCbrt = pow(ns, 1./3);
-			//Compute dimensionless gradient x = nabla n / n^(4/3):
-			double x = nCount*sqrt(sigma[2*s][i]) / (nsCbrt*ns);
+			//Compute dimensionless gradient x = nabla ns / ns^(4/3):
+			double x = spinFrac*sqrt(sigma[2*s][i]) / (nsCbrt*ns);
 			//Compute potential correction:
 			const double beta = 0.05;
 			E_n[s][i] += scaleFac*( -beta*nsCbrt * x*x / (1. + 3*beta*x*asinh(x)) );
