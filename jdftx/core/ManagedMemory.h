@@ -113,8 +113,8 @@ public:
 	
 	//Which data to use for MPI operations:
 	#if defined(GPU_ENABLED) && defined(CUDA_AWARE_MPI)
-	inline T* dataMPI() { if(gpuSyncMPI) cudaDeviceSynchronize(); return dataGpu(); }
-	inline const T* dataMPI() const { if(gpuSyncMPI) cudaDeviceSynchronize(); return dataGpu(); }
+	inline T* dataMPI() { cudaDeviceSynchronize(); return dataGpu(); }
+	inline const T* dataMPI() const { cudaDeviceSynchronize(); return dataGpu(); }
 	#else
 	inline T* dataMPI() { return data(); }
 	inline const T* dataMPI() const { return data(); }
