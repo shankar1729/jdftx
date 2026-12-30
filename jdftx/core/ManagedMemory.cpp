@@ -32,6 +32,7 @@ extern int memLocDevice, memLocHost; //defined in GpuUtil.cpp
 size_t cacheSize = 0; //target size of total allocations (unlimited if 0)
 double cacheMargin = 0.5; //fraction of allocation size that may be wasted when reusing a cached pointer
 bool cacheDebug = false;
+bool cacheZero = false; //whether to zero cached allocations on reuse (diagnostic / safety)
 
 void initMemCache()
 {	if(not isGpuEnabled()) return; //Cache only used for GPU-related allocations
@@ -66,13 +67,17 @@ void initMemCache()
 	logPrintf("Allocation cache: target size: %s, margin: %lg\n", 
 		cacheTargetStr.c_str(), cacheMargin);
 
-	//Allocation margin:
+	//Debug and zero-on-reuse options:
 	const char* cacheDebugStr = getenv("JDFTX_CACHE_DEBUG");
 	cacheDebug = cacheDebugStr and (string(cacheDebugStr) == "yes");
 	if(cacheDebug)
 	{	fprintf(stderr, "CACHEDBG: cache allocation debug messages enabled.\n");
 		fflush(stderr);
 	}
+	const char* cacheZeroStr = getenv("JDFTX_CACHE_ZERO");
+	cacheZero = cacheZeroStr and (string(cacheZeroStr) == "yes");
+	if(cacheZero)
+		logPrintf("Allocation cache: zeroing reused cached allocations (JDFTX_CACHE_ZERO=yes).\n");
 }
 
 
@@ -156,6 +161,7 @@ namespace MemCache
 	// const bool shouldCache;    //whether to cache allocations for this type
 	// void* alloc(size_t, bool); //returns 0 when out of memory (bool selects GPU/CPU for unified case)
 	// void free(void*);          //assumed to not fail
+	// void onCacheHit(void*, size_t, bool); //prepare reused cached allocation
 	// void outOfMemory();        //exit with appropriate out of memory error
 	template<typename MemSpace> class MemCache
 	{	std::mutex lock; //for thread safety
@@ -169,9 +175,9 @@ namespace MemCache
 	public:
 		void free(void* ptr)
 		{	if(not MemSpace::shouldCache) {	MemSpace::free(ptr); return; }
-			nFrees++;
 			//Move ptr from allocated to cache (for future allocs)
-			lock.lock();
+			std::lock_guard<std::mutex> guard(lock);
+			nFrees++;
 			auto iter = allocated.find(ptr);
 			assert(iter != allocated.end());
 			size_t size = iter->second;
@@ -179,60 +185,55 @@ namespace MemCache
 			cacheTot += size;
 			allocated.erase(iter);
 			allocatedTot -= size;
-			lock.unlock();
 		}
 		
 		void* alloc(size_t size, bool onGpu)
 		{	if(not MemSpace::shouldCache) return MemSpace::alloc(size, onGpu);
-			nAllocs++;
-			lock.lock();
-			//Search cache for suitable allocations first:
-			{	auto iter = cache.lower_bound(size); //smallest allocation >= required
-				if(iter != cache.end())
-				{	size_t sizeCached = iter->first;
-					void* ptrCached = iter->second;
-					if(sizeCached < size + size*cacheMargin) //ignore if too big (avoid wasting memory)
-					{	allocated.insert(std::make_pair(ptrCached, sizeCached));
-						allocatedTot += sizeCached;
-						cache.erase(iter);
-						cacheTot -= sizeCached;
-						lock.unlock();
-						return ptrCached;
+			{	std::lock_guard<std::mutex> guard(lock);
+				nAllocs++;
+				//Search cache for suitable allocations first:
+				{	auto iter = cache.lower_bound(size); //smallest allocation >= required
+					if(iter != cache.end())
+					{	size_t sizeCached = iter->first;
+						void* ptrCached = iter->second;
+						if(sizeCached < size + size*cacheMargin) //ignore if too big (avoid wasting memory)
+						{	allocated.insert(std::make_pair(ptrCached, sizeCached));
+							allocatedTot += sizeCached;
+							cache.erase(iter);
+							cacheTot -= sizeCached;
+							MemSpace::onCacheHit(ptrCached, sizeCached, onGpu);
+							return ptrCached;
+						}
+					}
+				}
+				
+				//Clear in advance to avoid overflowing target total memory usage:
+				size_t expectedSize = overallTot + size;
+				if(cacheSize and (expectedSize > cacheSize))
+				{	const size_t expectedOverflow = expectedSize - cacheSize;
+					report("Overflow anticipated", expectedOverflow);
+					for(auto iter=cache.begin(); iter!=cache.end();)
+					{	iter = freeRaw(iter);
+						if(overallTot + size <= cacheSize) break;
+					}
+					report("Overflow addressed", expectedOverflow);
+				}
+				
+				//Allocate from underlying memory space:
+				void* ptr = allocRaw(size, onGpu);
+				if(ptr) return ptr;
+				report("Allocate failed", size);
+				//Deallocate (unsuitable) cached entries till allocation succeeds:
+				for(auto iter=cache.begin(); iter!=cache.end();)
+				{	iter = freeRaw(iter);
+					void* ptr = allocRaw(size, onGpu);
+					if(ptr)
+					{	report("Allocate fixed", size);
+						return ptr;
 					}
 				}
 			}
-			
-			//Clear in advance to avoid overflowing target total memory usage:
-			size_t expectedSize = overallTot + size;
-			if(cacheSize and (expectedSize > cacheSize))
-			{	const size_t expectedOverflow = expectedSize - cacheSize;
-				report("Overflow anticipated", expectedOverflow);
-				for(auto iter=cache.begin(); iter!=cache.end();)
-				{	iter = freeRaw(iter);
-					if(overallTot + size <= cacheSize) break;
-				}
-				report("Overflow addressed", expectedOverflow);
-			}
-			
-			//Allocate from underlying memory space:
-			void* ptr = allocRaw(size, onGpu);
-			if(ptr)
-			{	lock.unlock();
-				return ptr;
-			}
-			report("Allocate failed", size);
-			//Deallocate (unsuitable) cached entries till allocation succeeds:
-			for(auto iter=cache.begin(); iter!=cache.end();)
-			{	iter = freeRaw(iter);
-				void* ptr = allocRaw(size, onGpu);
-				if(ptr)
-				{	lock.unlock();
-					report("Allocate fixed", size);
-					return ptr;
-				}
-			}
 			//Allocation unsuccessful: out of memory even after emptying cache:
-			lock.unlock();
 			MemSpace::outOfMemory();
 			return NULL;
 		}
@@ -301,6 +302,14 @@ namespace MemCache
 			return (ret==cudaSuccess) ? ptr : 0;
 		}
 		static void free(void* ptr) { cudaFree(ptr); }
+		static void onCacheHit(void* ptr, size_t size, bool onGpu)
+		{	if(prefetchSupported) cudaMemPrefetchAsync(ptr, size, onGpu ? memLocDevice : memLocHost);
+			if(cacheZero)
+			{	if(onGpu) cudaMemset(ptr, 0, size);
+				else { cudaDeviceSynchronize(); memset(ptr, 0, size); }
+			}
+			cudaGetLastError();
+		}
 		static void outOfMemory() die_alone("Managed memory allocation failed (out of memory)\n");
 	};
 	typedef MemSpaceUnified MemSpaceCPU;
@@ -315,6 +324,9 @@ namespace MemCache
 			return (ret==cudaSuccess) ? ptr : 0;
 		}
 		static void free(void* ptr) { cudaFreeHost(ptr); }
+		static void onCacheHit(void* ptr, size_t size, bool onGpu)
+		{	if(cacheZero) memset(ptr, 0, size);
+		}
 		static void outOfMemory() die_alone("Host memory allocation failed (out of pinned memory)\n");
 	};
 	#else
@@ -322,22 +334,31 @@ namespace MemCache
 	{	static const bool shouldCache = false;
 		static void* alloc(size_t size, bool onGpu) { return fftw_malloc(size); }
 		static void free(void* ptr) { fftw_free(ptr); }
+		static void onCacheHit(void* ptr, size_t size, bool onGpu) {}
 		static void outOfMemory() die_alone("Memory allocation failed (out of memory)\n");
 	};
 	#endif
 	#if defined(GPU_ENABLED) && (!defined(CUDA_MANAGED_MEMORY))
 	struct MemSpaceGPU
 	{	static const bool shouldCache = true;
+		static inline void checkOwner()
+		{	if(not isGpuMine())
+				die_alone("GPU memory accessed/freed from non-owner CPU thread\n");
+		}
 		static void* alloc(size_t size, bool onGpu)
-		{	assert(isGpuMine());
+		{	checkOwner();
 			void* ptr;
 			cudaError_t ret = cudaMalloc(&ptr, size);
 			cudaGetLastError(); //clear error since handled by checking pointer
 			return (ret==cudaSuccess) ? ptr : 0;
 		}
 		static void free(void* ptr)
-		{	assert(isGpuMine());
+		{	checkOwner();
 			cudaFree(ptr);
+		}
+		static void onCacheHit(void* ptr, size_t size, bool onGpu)
+		{	checkOwner();
+			if(cacheZero) cudaMemset(ptr, 0, size);
 		}
 		static void outOfMemory() die_alone("GPU memory allocation failed (out of memory)\n");
 	};
@@ -384,6 +405,7 @@ void ManagedMemoryBase::memFree()
 void ManagedMemoryBase::memInit(string category, size_t nBytes, bool onGpu)
 {	if(category==this->category && nBytes==this->nBytes && onGpu==this->onGpu) return; //already in required state
 	memFree();
+	if(!nBytes) return;
 	this->category = category;
 	this->nBytes = nBytes;
 	this->onGpu = onGpu;
@@ -444,6 +466,9 @@ void ManagedMemoryBase::toGpu() const
 	#else
 	void* cGpu = MemCache::GPU().alloc(nBytes, true);
 	cudaMemcpy(cGpu, me.c, nBytes, cudaMemcpyHostToDevice);
+	#ifdef PINNED_HOST_MEMORY
+	cudaStreamSynchronize(0); //ensure pinned host buffer is safe to reuse in CPU cache
+	#endif
 	   MemCache::CPU().free(me.c); //Free CPU mem
 	me.c = cGpu; //Make c a gpu pointer
 	#endif

@@ -25,7 +25,7 @@ along with JDFTx.  If not, see <http://www.gnu.org/licenses/>.
 
 RadialFunctionG::RadialFunctionG() : dGinv(0), nCoeff(0),
 #ifdef GPU_ENABLED
-coeffGpu(0),
+coeffGpu(0), coeffManaged(0),
 #endif
 rFunc(0)
 {
@@ -49,7 +49,11 @@ void RadialFunctionG::init(int l, const std::vector<double>& samples, double dG)
 }
 
 void RadialFunctionG::set(const std::vector<double>& coeff, double dGinv)
-{	this->coeff = coeff;
+{
+	#ifdef GPU_ENABLED
+	if(coeffManaged) free(false);
+	#endif
+	this->coeff = coeff;
 	this->dGinv = dGinv;
 	nCoeff = coeff.size();
 	#ifdef GPU_ENABLED
@@ -67,7 +71,11 @@ void RadialFunctionG::updateGmax(int l, int nSamples)
 void RadialFunctionG::free(bool rFuncDelete)
 {	if(rFunc && rFuncDelete) delete rFunc;
 	#ifdef GPU_ENABLED
-	if(nCoeff) { delete (ManagedArray<double>*)coeffManaged; coeffGpu=0; }
+	if(coeffManaged)
+	{	delete (ManagedArray<double>*)coeffManaged;
+		coeffManaged = 0;
+		coeffGpu = 0;
+	}
 	#endif
 }
 
