@@ -348,7 +348,7 @@ tauNuc(8.3e+3*fs), Nnorm(0), quad(0), trans(0), idealGas(0), fex(0), offsetIndep
 		case CH2Cl2:
 		{	epsBulk = 9.08;
 			pMol    = 0.89;
-			epsInf  = 1.424;
+			epsInf  = 2.028;
 			sigmaBulk = 1.70e-5;
 			molecule.name = "CH2Cl2";
 			break;
@@ -356,7 +356,7 @@ tauNuc(8.3e+3*fs), Nnorm(0), quad(0), trans(0), idealGas(0), fex(0), offsetIndep
 		case Ethanol:
 		{	epsBulk = 24.3;
 			pMol    = 0.76;
-			epsInf  = 1.361;
+			epsInf  = 1.852;
 			sigmaBulk = 1.44e-5;
 			molecule.name = "Ethanol";
 			break;
@@ -364,7 +364,7 @@ tauNuc(8.3e+3*fs), Nnorm(0), quad(0), trans(0), idealGas(0), fex(0), offsetIndep
 		case Methanol:
 		{	epsBulk = 32.66;
 			pMol = 0.791;
-			epsInf = 1.328;
+			epsInf = 1.764;
 			sigmaBulk = 1.445e-5;
 			molecule.name = "Methanol";
 			break;
@@ -476,7 +476,7 @@ tauNuc(8.3e+3*fs), Nnorm(0), quad(0), trans(0), idealGas(0), fex(0), offsetIndep
 		}
 		case EthyleneGlycol:
 		{	epsBulk = 41.4;
-			epsInf = 1.43;
+			epsInf = 2.045;
 			pMol = 0.;
 			molecule.name = "EthyleneGlycol";
 			break;
