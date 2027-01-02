@@ -93,7 +93,7 @@ namespace D3
 
 		// Supported only for BJ damping:
 		XC_R2SCAN, XC_RSCAN,
-		XC_B97_D, XC_BOP, XC_HSE03, XC_BHLYP, XC_B1B95, XC_XLYP, XC_HCTH_407, XC_PW91, XC_revTPSS, XC_tHCTH,
+		XC_B97_D, XC_HSE03, XC_BHLYP, XC_B1B95, XC_XLYP, XC_HCTH_407, XC_PW91, XC_revTPSS, XC_tHCTH,
 		XC_B3P86, XC_B1LYP, XC_MPW1PW91, XC_MPW1KCIS, XC_MPWKCIS1K, XC_PBE1KCIS, XC_X3LYP, XC_O3LYP, XC_B97_1, 
 		XC_B97_2, XC_B98, XC_revTPSSh, XC_TPSS1KCIS, XC_M11, XC_N12SX, XC_MN12SX, XC_MN12L, XC_MN15, XC_SCAN
 	};
@@ -122,9 +122,9 @@ namespace D3
 
 		// Supported only for BJ damping:
 		XC_R2SCAN, "mgga-r2scan", XC_RSCAN, "mgga-rscan",
-		XC_BOP, "hyb-lc-bop", XC_B97_D, "gga-b97-d", XC_XLYP, "gga-xlyp", XC_HCTH_407, "gga-hcth-407", 
+		XC_B97_D, "gga-b97-d", XC_XLYP, "gga-xlyp", XC_HCTH_407, "gga-hcth-407", 
 		XC_PW91, "gga-PW91", XC_tHCTH, "mgga-tau-hcth", XC_revTPSS, "mgga-revtpss", XC_HSE03, "hyb-hse03", 
-		XC_BHLYP, "hyb-bhandh", XC_B3P86, "hyb-b3p86", XC_B1LYP, "hyb-b1lyp", XC_MPW1PW91, "hyb-mpw1pw", 
+		XC_BHLYP, "hyb-bhandhlyp", XC_B3P86, "hyb-b3p86", XC_B1LYP, "hyb-b1lyp", XC_MPW1PW91, "hyb-mpw1pw", 
 		XC_MPW1KCIS, "hyb-mpw1kcis", XC_MPWKCIS1K, "hyb-mpwkcis1k", XC_PBE1KCIS, "hyb-pbe1kcis", XC_X3LYP, "hyb-x3lyp",
 		XC_O3LYP, "hyb-o3lyp", XC_B97_1, "hyb-b97-1", XC_B97_2, "hyb-b97-2", XC_B98, "hyb-b98", 
 		XC_revTPSSh, "hyb-revtpssh", XC_TPSS1KCIS, "hyb-tpss1kcis", XC_M11, "hyb-m11", XC_N12SX, "hyb-n12-sx", 
@@ -182,7 +182,6 @@ namespace D3
 				case XC_RPBE: { s8=0.8318; sr6=0.1820; sr8=4.0094; fitpaper=FP_Goerigk_2017; break; }
 				case XC_SSB: { s8=-0.1744; sr6=-0.0952; sr8=5.2170; fitpaper=FP_Goerigk_2011; break; }
 				// GGAs (BJ-only)
-				case XC_BOP: { s8=3.2950; sr6=0.4870; sr8=3.5043; fitpaper=FP_Goerigk_2011; break; }
 				case XC_B97_D: { s8=2.2609; sr6=0.5545; sr8=3.2297; fitpaper=FP_Grimme_2011; break; }
 				case XC_XLYP: { s8=1.5669; sr6=0.0809; sr8=5.3166; fitpaper=FP_Goerigk_2017; break; }
 				case XC_HCTH_407: { s8=0.6490; sr6=0.0000; sr8=4.8162; fitpaper=FP_Goerigk_2017; break; }
