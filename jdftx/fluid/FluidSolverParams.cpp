@@ -275,6 +275,7 @@ void FluidSolverParams::setPCMparams()
 						default: //Other fluids do not use these parameters
 							break;
 					}
+					break;
 				}
 				case FluidComponent::Glyme:
 				{	switch(fluidType)
