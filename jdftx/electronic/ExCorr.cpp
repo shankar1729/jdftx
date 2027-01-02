@@ -216,8 +216,9 @@ class FunctionalLibXC
 {	xc_func_type funcUnpolarized, funcPolarized;
 public:
 	bool needsSigma() const { return funcUnpolarized.info->family != XC_FAMILY_LDA; } //!< gradients needed for GGA and HYB_GGA
-	bool needsLap() const { return funcUnpolarized.info->family == XC_FAMILY_MGGA; } //!< MGGAs may need laplacian
-	bool needsTau() const { return funcUnpolarized.info->family == XC_FAMILY_MGGA; } //!< MGGAs need KE density
+	bool isMGGA() const { return funcUnpolarized.info->family == XC_FAMILY_MGGA || funcUnpolarized.info->family == XC_FAMILY_HYB_MGGA; }
+	bool needsLap() const { return isMGGA(); } //!< MGGAs may need laplacian
+	bool needsTau() const { return isMGGA(); } //!< MGGAs need KE density
 	bool hasExchange() const { return funcUnpolarized.info->kind == XC_EXCHANGE || funcUnpolarized.info->kind == XC_EXCHANGE_CORRELATION; }
 	bool hasCorrelation() const { return funcUnpolarized.info->kind == XC_CORRELATION || funcUnpolarized.info->kind == XC_EXCHANGE_CORRELATION; }
 	bool hasKinetic() const { return funcUnpolarized.info->kind == XC_KINETIC; }
