@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.15...4.0)
+cmake_minimum_required(VERSION 3.15...4.5)
 project(pyjdftx LANGUAGES CXX)
 
 set(PYBIND11_FINDPYTHON ON)
