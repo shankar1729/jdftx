@@ -438,7 +438,7 @@ tauNuc(8.3e+3*fs), Nnorm(0), quad(0), trans(0), idealGas(0), fex(0), offsetIndep
 		{	epsBulk = 4.34;
 			pMol = 0.487;
 			epsInf = 1.82;
-			Pvap = antoinePvap(T, 6.96559, 1071.54, 227.774);
+			Pvap = antoinePvap(T, 6.09049, 1071.54, -45.376);
 			sigmaBulk = 1.092e-5;
 			molecule.name = "EthylEther";
 			break;
@@ -447,7 +447,7 @@ tauNuc(8.3e+3*fs), Nnorm(0), quad(0), trans(0), idealGas(0), fex(0), offsetIndep
 		{	epsBulk = 5.69;
 			pMol = 0.72;
 			epsInf = 2.32;
-			Pvap = antoinePvap(T, 4.11083, 1435.675, -55.124);
+			Pvap = antoinePvap(T, 6.11083, 1435.675, -55.124);
 			sigmaBulk = 2.1e-5;
 			molecule.name = "Chlorobenzene";
 			break;
