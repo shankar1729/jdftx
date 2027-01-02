@@ -230,6 +230,10 @@ public:
 			die("Error initializing LibXC unpolarized %s functional\n", typeName);
 		if(xc_func_init(&funcPolarized, xcCode, XC_POLARIZED) != 0)
 			die("Error initializing LibXC polarized %s functional\n", typeName);
+		//LibXC convention: cam_alpha x full-range + cam_beta x erfc-screened exact exchange; only one of these can be included
+		if(funcUnpolarized.cam_omega && funcUnpolarized.cam_alpha)
+			die("LibXC functional '%s' needs both full-range (%lg) and screened (%lg) exact exchange, which is not supported.\n",
+				funcUnpolarized.info->name, funcUnpolarized.cam_alpha, funcUnpolarized.cam_beta);
 		
 		logPrintf("Initialized LibXC %s functional '%s'\n", typeName, funcUnpolarized.info->name);
 		
