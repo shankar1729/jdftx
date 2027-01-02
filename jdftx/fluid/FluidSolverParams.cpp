@@ -275,6 +275,7 @@ void FluidSolverParams::setPCMparams()
 						default: //Other fluids do not use these parameters
 							break;
 					}
+					break;
 				}
 				case FluidComponent::Glyme:
 				{	switch(fluidType)
@@ -378,9 +379,11 @@ void FluidSolverParams::setPCMparams()
 					}
 				}
 			}
+			break;		 
 		}
 		case PCM_FixedCavity:
 		{	//no default parameters
+			break;
 		}
 		case_PCM_SCCS_any:
 		{	if(fluidType != FluidLinearPCM) initWarnings += "WARNING: SCCS has only been parametrized for LinearPCM.\n";
