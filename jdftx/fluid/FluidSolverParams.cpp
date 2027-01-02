@@ -215,19 +215,19 @@ void FluidSolverParams::setPCMparams()
 					break;
 				}
 				case FluidComponent::CH2Cl2:
-				{	nc = 9.3e-4;
+				{	nc = 8.5e-4;
 					sigma = 0.6;
 					cavityTension = -2.7e-6;
 					break;
 				}
 				case FluidComponent::Ethanol:
-				{	nc = 1.3e-3;
+				{	nc = 9.3e-4;
 					sigma = 0.6;
 					cavityTension = -5.1e-6;
 					break;
 				}
 				case FluidComponent::Methanol:
-				{	nc = 6.5e-4;
+				{	nc = 6.1e-4;
 					sigma = 0.6;
 					cavityTension = -5.2e-6;
 					break;
